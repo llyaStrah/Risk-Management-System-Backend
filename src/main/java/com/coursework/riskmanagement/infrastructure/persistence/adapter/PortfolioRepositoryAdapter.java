@@ -28,7 +28,7 @@ public class PortfolioRepositoryAdapter implements PortfolioRepository {
 
     @Override
     public Optional<Portfolio> findById(Long id) {
-        return jpaPortfolioRepository.findById(id)
+        return jpaPortfolioRepository.findByIdWithOwner(id)
                 .map(entityMapper::toPortfolioDomain);
     }
 

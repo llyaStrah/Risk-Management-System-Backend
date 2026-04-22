@@ -45,6 +45,11 @@ public class SimulationRepositoryAdapter implements SimulationRepository {
                 .map(entityMapper::toSimulationDomain);
     }
 
+    public Page<Simulation> findByPortfolioOwnerId(Long userId, Pageable pageable) {
+        return jpaSimulationRepository.findByPortfolioOwnerId(userId, pageable)
+                .map(entityMapper::toSimulationDomain);
+    }
+
     @Override
     public List<Simulation> findByPortfolioId(Long portfolioId) {
         return jpaSimulationRepository.findByPortfolioId(portfolioId).stream()

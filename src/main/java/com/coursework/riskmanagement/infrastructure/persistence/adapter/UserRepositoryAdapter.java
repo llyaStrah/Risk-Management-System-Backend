@@ -5,6 +5,8 @@ import com.coursework.riskmanagement.domain.repository.UserRepository;
 import com.coursework.riskmanagement.infrastructure.persistence.entity.UserEntity;
 import com.coursework.riskmanagement.infrastructure.persistence.repository.JpaUserRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
@@ -47,6 +49,12 @@ public class UserRepositoryAdapter implements UserRepository {
         return jpaUserRepository.findAll().stream()
                 .map(entityMapper::toUserDomain)
                 .collect(Collectors.toList());
+    }
+
+    @Override
+    public Page<User> findAll(Pageable pageable) {
+        return jpaUserRepository.findAll(pageable)
+                .map(entityMapper::toUserDomain);
     }
 
     @Override

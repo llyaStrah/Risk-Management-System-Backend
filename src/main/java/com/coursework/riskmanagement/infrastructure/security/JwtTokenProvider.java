@@ -1,5 +1,6 @@
 package com.coursework.riskmanagement.infrastructure.security;
 
+import com.coursework.riskmanagement.domain.model.User;
 import io.jsonwebtoken.*;
 import io.jsonwebtoken.security.Keys;
 import jakarta.annotation.PostConstruct;
@@ -46,6 +47,25 @@ public class JwtTokenProvider {
         return Jwts.builder()
                 .subject(username)
                 .claim("roles", roles)
+                .issuedAt(now)
+                .expiration(expiryDate)
+                .signWith(key)
+                .compact();
+    }
+
+    public String generateTokenForOAuth2User(User user) {
+        Date now = new Date();
+        Date expiryDate = new Date(now.getTime() + jwtExpiration);
+
+        String roles = user.getRoles().stream()
+                .map(role -> role.getName())
+                .collect(Collectors.joining(","));
+
+        return Jwts.builder()
+                .subject(user.getUsername())
+                .claim("roles", roles)
+                .claim("email", user.getEmail())
+                .claim("name", user.getUsername())
                 .issuedAt(now)
                 .expiration(expiryDate)
                 .signWith(key)

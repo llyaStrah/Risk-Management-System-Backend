@@ -45,7 +45,7 @@ public class SimulationController {
     }
 
     @PostMapping
-    @PreAuthorize("hasAnyRole('ANALYST', 'ADMIN')")
+    @PreAuthorize("hasAnyRole('USER', 'ANALYST', 'ADMIN')")
     public ResponseEntity<SimulationResponse> runSimulation(@Valid @RequestBody SimulationRequest request) {
         Simulation simulation = runMonteCarloSimulationUseCase.execute(request);
         return ResponseEntity.status(HttpStatus.CREATED).body(simulationMapper.toResponse(simulation));

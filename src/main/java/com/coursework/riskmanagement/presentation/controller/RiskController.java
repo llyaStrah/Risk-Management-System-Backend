@@ -46,14 +46,14 @@ public class RiskController {
     }
 
     @PostMapping
-    @PreAuthorize("hasAnyRole('ANALYST', 'ADMIN')")
+    @PreAuthorize("hasAnyRole('USER', 'ANALYST', 'ADMIN')")
     public ResponseEntity<RiskResponse> createRisk(@Valid @RequestBody CreateRiskRequest request) {
         Risk risk = createRiskUseCase.execute(request);
         return ResponseEntity.status(HttpStatus.CREATED).body(riskMapper.toResponse(risk));
     }
 
     @PutMapping("/{id}")
-    @PreAuthorize("hasAnyRole('ANALYST', 'ADMIN')")
+    @PreAuthorize("hasAnyRole('USER', 'ANALYST', 'ADMIN')")
     public ResponseEntity<RiskResponse> updateRisk(@PathVariable Long id,
                                                     @Valid @RequestBody UpdateRiskRequest request) {
         Risk risk = updateRiskUseCase.execute(id, request);
@@ -61,7 +61,7 @@ public class RiskController {
     }
 
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasAnyRole('ANALYST', 'ADMIN')")
+    @PreAuthorize("hasAnyRole('USER', 'ANALYST', 'ADMIN')")
     public ResponseEntity<Void> deleteRisk(@PathVariable Long id) {
         deleteRiskUseCase.execute(id);
         return ResponseEntity.noContent().build();

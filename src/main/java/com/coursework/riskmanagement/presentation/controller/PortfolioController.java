@@ -55,7 +55,7 @@ public class PortfolioController {
     }
 
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasAnyRole('ANALYST', 'ADMIN')")
+    @PreAuthorize("hasAnyRole('USER', 'ANALYST', 'ADMIN')")
     public ResponseEntity<Void> deletePortfolio(@PathVariable Long id) {
         deletePortfolioUseCase.execute(id);
         return ResponseEntity.noContent().build();

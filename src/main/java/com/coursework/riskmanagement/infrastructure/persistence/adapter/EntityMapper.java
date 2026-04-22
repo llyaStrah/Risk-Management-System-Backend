@@ -92,10 +92,21 @@ public class EntityMapper {
                 .build();
         
         if (entity.getPortfolio() != null) {
-            Portfolio portfolio = Portfolio.builder()
+            Portfolio.PortfolioBuilder builder = Portfolio.builder()
                     .id(entity.getPortfolio().getId())
-                    .name(entity.getPortfolio().getName())
-                    .build();
+                    .name(entity.getPortfolio().getName());
+            
+            // Load owner for ownership validation
+            if (entity.getPortfolio().getOwner() != null) {
+                User owner = User.builder()
+                        .id(entity.getPortfolio().getOwner().getId())
+                        .username(entity.getPortfolio().getOwner().getUsername())
+                        .email(entity.getPortfolio().getOwner().getEmail())
+                        .build();
+                builder.owner(owner);
+            }
+            
+            Portfolio portfolio = builder.build();
             risk.setPortfolio(portfolio);
         }
         
@@ -191,10 +202,21 @@ public class EntityMapper {
                 .build();
         
         if (entity.getPortfolio() != null) {
-            Portfolio portfolio = Portfolio.builder()
+            Portfolio.PortfolioBuilder builder = Portfolio.builder()
                     .id(entity.getPortfolio().getId())
-                    .name(entity.getPortfolio().getName())
-                    .build();
+                    .name(entity.getPortfolio().getName());
+            
+            // Load owner for ownership validation
+            if (entity.getPortfolio().getOwner() != null) {
+                User owner = User.builder()
+                        .id(entity.getPortfolio().getOwner().getId())
+                        .username(entity.getPortfolio().getOwner().getUsername())
+                        .email(entity.getPortfolio().getOwner().getEmail())
+                        .build();
+                builder.owner(owner);
+            }
+            
+            Portfolio portfolio = builder.build();
             asset.setPortfolio(portfolio);
         }
         
@@ -277,11 +299,22 @@ public class EntityMapper {
         
         Portfolio portfolio = null;
         if (entity.getPortfolio() != null) {
-            portfolio = Portfolio.builder()
+            Portfolio.PortfolioBuilder builder = Portfolio.builder()
                     .id(entity.getPortfolio().getId())
                     .name(entity.getPortfolio().getName())
-                    .totalValue(entity.getPortfolio().getTotalValue())
-                    .build();
+                    .totalValue(entity.getPortfolio().getTotalValue());
+            
+            // Load owner for ownership validation
+            if (entity.getPortfolio().getOwner() != null) {
+                User owner = User.builder()
+                        .id(entity.getPortfolio().getOwner().getId())
+                        .username(entity.getPortfolio().getOwner().getUsername())
+                        .email(entity.getPortfolio().getOwner().getEmail())
+                        .build();
+                builder.owner(owner);
+            }
+            
+            portfolio = builder.build();
         }
         
         return Simulation.builder()

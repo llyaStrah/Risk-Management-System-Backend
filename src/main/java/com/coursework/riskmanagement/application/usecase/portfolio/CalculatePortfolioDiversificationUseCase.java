@@ -1,11 +1,15 @@
 package com.coursework.riskmanagement.application.usecase.portfolio;
 
+import com.coursework.riskmanagement.application.util.OwnershipValidator;
 import com.coursework.riskmanagement.domain.exception.PortfolioValidationException;
 import com.coursework.riskmanagement.domain.model.Asset;
 import com.coursework.riskmanagement.domain.model.Portfolio;
+import com.coursework.riskmanagement.domain.model.User;
 import com.coursework.riskmanagement.domain.repository.AssetRepository;
 import com.coursework.riskmanagement.domain.repository.PortfolioRepository;
+import com.coursework.riskmanagement.domain.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -20,11 +24,24 @@ import java.util.stream.Collectors;
 public class CalculatePortfolioDiversificationUseCase {
 	private final PortfolioRepository portfolioRepository;
 	private final AssetRepository assetRepository;
+	private final UserRepository userRepository;
 
 	@Transactional(readOnly = true)
 	public DiversificationAnalysis execute(Long portfolioId) {
+		String username = SecurityContextHolder.getContext().getAuthentication().getName();
+		User user = userRepository.findByUsername(username)
+				.orElseThrow(() -> new RuntimeException("User not found"));
+
 		Portfolio portfolio = portfolioRepository.findById(portfolioId)
 				.orElseThrow(() -> new PortfolioValidationException("Portfolio not found"));
+
+		// ANALYST and ADMIN can view any portfolio, USER can only view their own
+		boolean isAnalystOrAdmin = user.getRoles().stream()
+				.anyMatch(role -> role.getName().equals("ROLE_ANALYST") || role.getName().equals("ROLE_ADMIN"));
+		
+		if (!isAnalystOrAdmin) {
+			OwnershipValidator.validatePortfolioOwnership(portfolio, user);
+		}
 
 		List<Asset> assets = assetRepository.findByPortfolioId(portfolioId);
 
@@ -32,7 +49,19 @@ public class CalculatePortfolioDiversificationUseCase {
 			throw new PortfolioValidationException("Portfolio has no assets to analyze");
 		}
 
-		double totalValue = portfolio.getTotalValue() != null ? portfolio.getTotalValue() : 0.0;
+		// Calculate actual total value from assets
+		double totalValue = assets.stream()
+				.mapToDouble(asset -> {
+					double quantity = asset.getQuantity() != null ? asset.getQuantity() : 0.0;
+					double price = asset.getCurrentPrice() != null ? asset.getCurrentPrice() : 0.0;
+					return quantity * price;
+				})
+				.sum();
+		
+		if (totalValue == 0) {
+			throw new PortfolioValidationException("Portfolio total value is zero");
+		}
+
 		double herfindahlIndex = calculateHerfindahlIndex(assets, totalValue);
 		Map<Asset.AssetType, Double> concentrationByType = calculateConcentrationByType(assets, totalValue);
 		double diversificationEffectiveness = calculateDiversificationEffectiveness(herfindahlIndex);

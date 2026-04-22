@@ -1,11 +1,15 @@
 package com.coursework.riskmanagement.application.usecase.portfolio;
 
+import com.coursework.riskmanagement.application.util.OwnershipValidator;
 import com.coursework.riskmanagement.domain.exception.PortfolioValidationException;
 import com.coursework.riskmanagement.domain.model.Asset;
 import com.coursework.riskmanagement.domain.model.Portfolio;
+import com.coursework.riskmanagement.domain.model.User;
 import com.coursework.riskmanagement.domain.repository.AssetRepository;
 import com.coursework.riskmanagement.domain.repository.PortfolioRepository;
+import com.coursework.riskmanagement.domain.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -19,11 +23,24 @@ import java.util.Map;
 public class AnalyzePortfolioPerformanceUseCase {
 	private final PortfolioRepository portfolioRepository;
 	private final AssetRepository assetRepository;
+	private final UserRepository userRepository;
 
 	@Transactional(readOnly = true)
 	public PerformanceAnalysis execute(Long portfolioId, LocalDateTime startDate, LocalDateTime endDate) {
+		String username = SecurityContextHolder.getContext().getAuthentication().getName();
+		User user = userRepository.findByUsername(username)
+				.orElseThrow(() -> new RuntimeException("User not found"));
+
 		Portfolio portfolio = portfolioRepository.findById(portfolioId)
 				.orElseThrow(() -> new PortfolioValidationException("Portfolio not found"));
+
+		// ANALYST and ADMIN can view any portfolio, USER can only view their own
+		boolean isAnalystOrAdmin = user.getRoles().stream()
+				.anyMatch(role -> role.getName().equals("ROLE_ANALYST") || role.getName().equals("ROLE_ADMIN"));
+		
+		if (!isAnalystOrAdmin) {
+			OwnershipValidator.validatePortfolioOwnership(portfolio, user);
+		}
 
 		List<Asset> assets = assetRepository.findByPortfolioId(portfolioId);
 

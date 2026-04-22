@@ -34,17 +34,29 @@ public class OAuth2SuccessHandler extends SimpleUrlAuthenticationSuccessHandler 
 		
 		OAuth2User oAuth2User = (OAuth2User) authentication.getPrincipal();
 		
-		String email = oAuth2User.getAttribute("email");
+		String emailAttr = oAuth2User.getAttribute("email");
 		String name = oAuth2User.getAttribute("name");
+		String login = oAuth2User.getAttribute("login");
+		
+		// GitHub may not provide email, use login as fallback
+		final String email;
+		if (emailAttr == null || emailAttr.isEmpty()) {
+			email = login + "@github.local";
+			log.warn("GitHub user has no public email, using generated: {}", email);
+		} else {
+			email = emailAttr;
+		}
 		
 		log.info("OAuth2 authentication successful for email: {}", email);
 		
+		final String userName = name != null ? name : login;
+		
 		// Find or create user
 		User user = userRepository.findByEmail(email)
-				.orElseGet(() -> createNewOAuth2User(email, name));
+				.orElseGet(() -> createNewOAuth2User(email, userName));
 		
-		// Generate JWT token
-		String token = jwtTokenProvider.generateToken(authentication);
+		// Generate JWT token with user details
+		String token = jwtTokenProvider.generateTokenForOAuth2User(user);
 		
 		// Redirect to frontend with token
 		String redirectUrl = String.format("http://localhost:3000/oauth2/redirect?token=%s", token);
