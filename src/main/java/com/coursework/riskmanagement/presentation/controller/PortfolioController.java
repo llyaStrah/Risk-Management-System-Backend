@@ -4,13 +4,16 @@ import com.coursework.riskmanagement.application.dto.request.CreatePortfolioRequ
 import com.coursework.riskmanagement.application.dto.response.PortfolioResponse;
 import com.coursework.riskmanagement.application.usecase.portfolio.*;
 import com.coursework.riskmanagement.domain.model.Portfolio;
+import com.coursework.riskmanagement.infrastructure.report.ComprehensivePdfReportGenerator;
 import com.coursework.riskmanagement.presentation.mapper.PortfolioMapper;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
@@ -31,6 +34,8 @@ public class PortfolioController {
     private final RebalancePortfolioUseCase rebalancePortfolioUseCase;
     private final AnalyzePortfolioPerformanceUseCase analyzePortfolioPerformanceUseCase;
     private final CalculatePortfolioDiversificationUseCase calculatePortfolioDiversificationUseCase;
+    private final GeneratePortfolioReportUseCase generatePortfolioReportUseCase;
+    private final ComprehensivePdfReportGenerator comprehensivePdfReportGenerator;
     private final PortfolioMapper portfolioMapper;
 
     @GetMapping
@@ -105,5 +110,29 @@ public class PortfolioController {
         CalculatePortfolioDiversificationUseCase.DiversificationAnalysis analysis = 
                 calculatePortfolioDiversificationUseCase.execute(id);
         return ResponseEntity.ok(analysis);
+    }
+    
+    @PostMapping("/{id}/report")
+    @PreAuthorize("hasAnyRole('USER', 'ANALYST', 'ADMIN')")
+    public ResponseEntity<byte[]> generateComprehensiveReport(
+            @PathVariable Long id,
+            @RequestParam(defaultValue = "PDF") GeneratePortfolioReportUseCase.ReportFormat format) {
+        GeneratePortfolioReportUseCase.ComprehensivePortfolioReport report = 
+                generatePortfolioReportUseCase.execute(id, format);
+        
+        if (format == GeneratePortfolioReportUseCase.ReportFormat.PDF) {
+            byte[] pdfBytes = comprehensivePdfReportGenerator.generatePortfolioReport(report);
+            
+            HttpHeaders headers = new HttpHeaders();
+            headers.setContentType(MediaType.APPLICATION_PDF);
+            headers.setContentDispositionFormData("attachment", 
+                    "portfolio-report-" + id + ".pdf");
+            
+            return ResponseEntity.ok()
+                    .headers(headers)
+                    .body(pdfBytes);
+        }
+        
+        return ResponseEntity.status(HttpStatus.NOT_IMPLEMENTED).build();
     }
 }

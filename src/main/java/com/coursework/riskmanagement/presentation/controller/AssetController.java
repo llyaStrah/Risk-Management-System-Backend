@@ -25,6 +25,7 @@ public class AssetController {
 	private final CreateAssetUseCase createAssetUseCase;
 	private final GetAssetByIdUseCase getAssetByIdUseCase;
 	private final GetAllAssetsUseCase getAllAssetsUseCase;
+	private final GetAssetsByPortfolioUseCase getAssetsByPortfolioUseCase;
 	private final UpdateAssetUseCase updateAssetUseCase;
 	private final DeleteAssetUseCase deleteAssetUseCase;
 	private final UpdateAssetPricesUseCase updateAssetPricesUseCase;
@@ -43,6 +44,16 @@ public class AssetController {
 	public ResponseEntity<AssetResponse> getAssetById(@PathVariable Long id) {
 		Asset asset = getAssetByIdUseCase.execute(id);
 		return ResponseEntity.ok(assetMapper.toResponse(asset));
+	}
+	
+	@GetMapping("/portfolio/{portfolioId}")
+	@PreAuthorize("hasAnyRole('USER', 'ANALYST', 'ADMIN')")
+	public ResponseEntity<List<AssetResponse>> getAssetsByPortfolio(@PathVariable Long portfolioId) {
+		List<Asset> assets = getAssetsByPortfolioUseCase.execute(portfolioId);
+		List<AssetResponse> response = assets.stream()
+				.map(assetMapper::toResponse)
+				.collect(Collectors.toList());
+		return ResponseEntity.ok(response);
 	}
 	
 	@PostMapping
@@ -76,7 +87,7 @@ public class AssetController {
 	}
 	
 	@PostMapping("/portfolio/{portfolioId}/update-prices")
-	@PreAuthorize("hasAnyRole('ANALYST', 'ADMIN')")
+	@PreAuthorize("hasAnyRole('USER', 'ANALYST', 'ADMIN')")
 	public ResponseEntity<List<AssetResponse>> updateAssetPrices(@PathVariable Long portfolioId) {
 		List<Asset> updatedAssets = updateAssetPricesUseCase.execute(portfolioId);
 		List<AssetResponse> response = updatedAssets.stream()

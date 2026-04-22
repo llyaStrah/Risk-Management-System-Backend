@@ -93,7 +93,38 @@ public class GenerateInvestmentRecommendationsUseCase {
 	}
 
 	private double calculateRiskScore(List<Asset> assets) {
-		return 50.0 + (Math.random() * 30);
+		if (assets.isEmpty()) {
+			return 50.0;
+		}
+		
+		// Calculate risk based on asset types
+		double totalValue = assets.stream()
+				.mapToDouble(a -> (a.getQuantity() != null ? a.getQuantity() : 0.0) * 
+						(a.getCurrentPrice() != null ? a.getCurrentPrice() : 0.0))
+				.sum();
+		
+		if (totalValue == 0) {
+			return 50.0;
+		}
+		
+		double weightedRisk = 0.0;
+		for (Asset asset : assets) {
+			double assetValue = (asset.getQuantity() != null ? asset.getQuantity() : 0.0) * 
+					(asset.getCurrentPrice() != null ? asset.getCurrentPrice() : 0.0);
+			double weight = assetValue / totalValue;
+			
+			double assetRisk = switch (asset.getType()) {
+				case STOCK -> 70.0;
+				case BOND -> 20.0;
+				case COMMODITY -> 60.0;
+				case CRYPTO -> 90.0;
+				default -> 50.0;
+			};
+			
+			weightedRisk += weight * assetRisk;
+		}
+		
+		return weightedRisk;
 	}
 
 	private Map<Long, Double> calculateOptimalAllocation(List<Asset> assets, RiskProfile riskProfile) {
@@ -133,6 +164,11 @@ public class GenerateInvestmentRecommendationsUseCase {
 			if (Math.abs(deviation) > 0.05) {
 				String action = deviation > 0 ? "BUY" : "SELL";
 				double amount = Math.abs(deviation * value);
+				double percentageDeviation = Math.abs(deviation) * 100;
+				
+				String reason = String.format(
+						"%s %.1f%% (from %.1f%% to %.1f%%) to align with optimal allocation for %s risk profile",
+						action, percentageDeviation, currentWeight * 100, targetWeight * 100, asset.getType());
 				
 				recommendations.add(new RebalancingRecommendation(
 						asset.getTicker(),
@@ -140,7 +176,7 @@ public class GenerateInvestmentRecommendationsUseCase {
 						currentWeight,
 						targetWeight,
 						amount,
-						"Rebalance to optimal allocation"
+						reason
 				));
 			}
 		}
@@ -153,32 +189,85 @@ public class GenerateInvestmentRecommendationsUseCase {
 
 		Map<Asset.AssetType, Long> typeCount = currentAssets.stream()
 				.collect(Collectors.groupingBy(Asset::getType, Collectors.counting()));
+		
+		// Calculate total value for concentration analysis
+		double totalValue = currentAssets.stream()
+				.mapToDouble(a -> (a.getQuantity() != null ? a.getQuantity() : 0.0) * 
+						(a.getCurrentPrice() != null ? a.getCurrentPrice() : 0.0))
+				.sum();
+		
+		Map<Asset.AssetType, Double> typeConcentration = new HashMap<>();
+		if (totalValue > 0) {
+			for (Asset asset : currentAssets) {
+				double assetValue = (asset.getQuantity() != null ? asset.getQuantity() : 0.0) * 
+						(asset.getCurrentPrice() != null ? asset.getCurrentPrice() : 0.0);
+				typeConcentration.merge(asset.getType(), assetValue / totalValue, Double::sum);
+			}
+		}
 
+		// BOND suggestions - based on risk profile
 		if (!typeCount.containsKey(Asset.AssetType.BOND) || typeCount.get(Asset.AssetType.BOND) < 2) {
+			double bondWeight = switch (riskProfile) {
+				case CONSERVATIVE -> 0.30;  // 30% for conservative
+				case MODERATE -> 0.20;      // 20% for moderate
+				case AGGRESSIVE -> 0.10;    // 10% for aggressive
+			};
+			
+			String bondRationale = switch (riskProfile) {
+				case CONSERVATIVE -> "Essential for capital preservation and stable income";
+				case MODERATE -> "Provides stability and reduces portfolio volatility";
+				case AGGRESSIVE -> "Adds defensive component to high-growth portfolio";
+			};
+			
 			suggestions.add(new NewAssetSuggestion(
-					"Government Bonds",
+					"Government Bonds (Treasury/Corporate)",
 					Asset.AssetType.BOND,
-					"Low risk, stable returns",
-					0.15
+					bondRationale,
+					bondWeight
 			));
 		}
 
+		// COMMODITY suggestions - always good for diversification
 		if (!typeCount.containsKey(Asset.AssetType.COMMODITY)) {
+			double commodityWeight = switch (riskProfile) {
+				case CONSERVATIVE -> 0.10;  // 10% for conservative
+				case MODERATE -> 0.15;      // 15% for moderate
+				case AGGRESSIVE -> 0.10;    // 10% for aggressive
+			};
+			
 			suggestions.add(new NewAssetSuggestion(
-					"Gold ETF",
+					"Gold/Precious Metals ETF",
 					Asset.AssetType.COMMODITY,
-					"Hedge against inflation",
-					0.10
+					"Hedge against inflation and market volatility",
+					commodityWeight
 			));
 		}
 
-		if (riskProfile == RiskProfile.AGGRESSIVE && 
+		// CRYPTO suggestions - only for moderate/aggressive
+		if ((riskProfile == RiskProfile.MODERATE || riskProfile == RiskProfile.AGGRESSIVE) &&
 				(!typeCount.containsKey(Asset.AssetType.CRYPTO) || typeCount.get(Asset.AssetType.CRYPTO) == 0)) {
+			double cryptoWeight = riskProfile == RiskProfile.AGGRESSIVE ? 0.10 : 0.05;
+			
+			String cryptoRationale = riskProfile == RiskProfile.AGGRESSIVE ?
+					"High growth potential for aggressive portfolio" :
+					"Small allocation for portfolio modernization";
+			
 			suggestions.add(new NewAssetSuggestion(
-					"Bitcoin/Ethereum",
+					"Bitcoin/Ethereum ETF",
 					Asset.AssetType.CRYPTO,
-					"High growth potential, high risk",
-					0.05
+					cryptoRationale,
+					cryptoWeight
+			));
+		}
+		
+		// Additional STOCK suggestions if high concentration in one type
+		double stockConcentration = typeConcentration.getOrDefault(Asset.AssetType.STOCK, 0.0);
+		if (stockConcentration > 0.8 && currentAssets.size() < 5) {
+			suggestions.add(new NewAssetSuggestion(
+					"Diversified Index Fund (S&P 500/MSCI World)",
+					Asset.AssetType.STOCK,
+					String.format("Reduce concentration risk (current: %.1f%% in stocks)", stockConcentration * 100),
+					0.15
 			));
 		}
 
@@ -189,19 +278,50 @@ public class GenerateInvestmentRecommendationsUseCase {
 		List<String> insights = new ArrayList<>();
 
 		if (assessment.diversificationScore() < 50) {
-			insights.add("Low diversification detected. Consider adding assets from different sectors.");
+			insights.add(String.format(
+					"Low diversification detected (%.1f/100). Consider adding assets from different sectors to achieve 70+ score.",
+					assessment.diversificationScore()));
+		} else if (assessment.diversificationScore() < 70) {
+			insights.add(String.format(
+					"Moderate diversification (%.1f/100). Adding 2-3 more assets would improve portfolio balance.",
+					assessment.diversificationScore()));
+		} else {
+			insights.add(String.format(
+					"Good diversification level (%.1f/100). Portfolio is well-balanced across assets.",
+					assessment.diversificationScore()));
 		}
 
 		if (assessment.riskScore() > 70 && riskProfile == RiskProfile.CONSERVATIVE) {
-			insights.add("Portfolio risk exceeds conservative profile. Reduce exposure to volatile assets.");
+			insights.add(String.format(
+					"Portfolio risk (%.1f) exceeds conservative profile target (< 40). Reduce exposure to volatile assets.",
+					assessment.riskScore()));
+		} else if (assessment.riskScore() < 40 && riskProfile == RiskProfile.AGGRESSIVE) {
+			insights.add(String.format(
+					"Portfolio risk (%.1f) is below aggressive profile target (> 60). Consider higher-growth opportunities.",
+					assessment.riskScore()));
 		}
 
 		if (assessment.numberOfAssets() < 5) {
-			insights.add("Portfolio has few assets. Increase diversification by adding 3-5 more positions.");
+			int assetsToAdd = 5 - assessment.numberOfAssets();
+			insights.add(String.format(
+					"Portfolio has %d assets. Increase diversification by adding %d more positions.",
+					assessment.numberOfAssets(), assetsToAdd));
+		} else if (assessment.numberOfAssets() > 20) {
+			insights.add(String.format(
+					"Portfolio has %d assets. Consider consolidating positions to reduce management complexity.",
+					assessment.numberOfAssets()));
 		}
+		
+		// Type concentration insights
+		assessment.typeDistribution().forEach((type, weight) -> {
+			if (weight > 0.7) {
+				insights.add(String.format(
+						"High concentration in %s (%.1f%%). Diversify into other asset types to reduce risk.",
+						type, weight * 100));
+			}
+		});
 
 		insights.add("Review and rebalance portfolio quarterly to maintain target allocation.");
-		insights.add("Monitor market conditions and adjust strategy as needed.");
 
 		return insights;
 	}

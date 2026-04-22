@@ -74,8 +74,36 @@ public class PredictMarketTrendsUseCase {
 	}
 
 	private VolatilityForecast predictVolatility(List<Asset> assets, int horizonDays) {
-		double currentVolatility = 0.15;
-		double predictedVolatility = currentVolatility * (0.9 + Math.random() * 0.2);
+		// Calculate current volatility based on asset types
+		double totalValue = assets.stream()
+				.mapToDouble(a -> (a.getQuantity() != null ? a.getQuantity() : 0.0) * 
+						(a.getCurrentPrice() != null ? a.getCurrentPrice() : 0.0))
+				.sum();
+		
+		double currentVolatility = 0.0;
+		if (totalValue > 0) {
+			for (Asset asset : assets) {
+				double assetValue = (asset.getQuantity() != null ? asset.getQuantity() : 0.0) * 
+						(asset.getCurrentPrice() != null ? asset.getCurrentPrice() : 0.0);
+				double weight = assetValue / totalValue;
+				
+				double assetVolatility = switch (asset.getType()) {
+					case STOCK -> 0.20;
+					case BOND -> 0.05;
+					case COMMODITY -> 0.25;
+					case CRYPTO -> 0.50;
+					default -> 0.15;
+				};
+				
+				currentVolatility += weight * assetVolatility;
+			}
+		} else {
+			currentVolatility = 0.15;
+		}
+		
+		// Predict future volatility based on horizon
+		double volatilityAdjustment = 1.0 - (horizonDays * 0.001);
+		double predictedVolatility = currentVolatility * Math.max(0.8, Math.min(1.2, volatilityAdjustment));
 		
 		String regime = predictedVolatility > 0.20 ? "High Volatility" :
 				predictedVolatility > 0.10 ? "Normal Volatility" : "Low Volatility";
@@ -111,21 +139,54 @@ public class PredictMarketTrendsUseCase {
 		long bullishCount = forecasts.values().stream()
 				.filter(f -> "Bullish".equals(f.trendDirection()))
 				.count();
+		long bearishCount = forecasts.values().stream()
+				.filter(f -> "Bearish".equals(f.trendDirection()))
+				.count();
+		long neutralCount = forecasts.size() - bullishCount - bearishCount;
 
 		if (bullishCount > forecasts.size() / 2) {
-			recommendations.add("Majority of assets show bullish trends. Consider maintaining or increasing positions.");
+			recommendations.add(String.format(
+					"Majority of assets (%d/%d) show bullish trends. Consider maintaining or increasing positions.",
+					bullishCount, forecasts.size()));
+		} else if (bearishCount > forecasts.size() / 2) {
+			recommendations.add(String.format(
+					"Majority of assets (%d/%d) show bearish trends. Consider defensive positioning or reducing exposure.",
+					bearishCount, forecasts.size()));
 		} else {
-			recommendations.add("Mixed market signals detected. Exercise caution with new positions.");
+			recommendations.add(String.format(
+					"Mixed market signals detected (%d bullish, %d bearish, %d neutral). Exercise caution with new positions.",
+					bullishCount, bearishCount, neutralCount));
 		}
 
 		if ("Positive".equals(sentiment.sentiment())) {
-			recommendations.add("Positive market sentiment supports growth strategies.");
+			recommendations.add(String.format(
+					"Positive market sentiment (%.1f%% score, %d bullish vs %d bearish indicators) supports growth strategies.",
+					sentiment.sentimentScore() * 100, sentiment.bullishIndicators(), sentiment.bearishIndicators()));
 		} else if ("Negative".equals(sentiment.sentiment())) {
-			recommendations.add("Negative sentiment suggests defensive positioning.");
+			recommendations.add(String.format(
+					"Negative sentiment (%.1f%% score, %d bearish vs %d bullish indicators) suggests defensive positioning.",
+					sentiment.sentimentScore() * 100, sentiment.bearishIndicators(), sentiment.bullishIndicators()));
+		} else {
+			recommendations.add(String.format(
+					"Neutral sentiment (%.1f%% score) suggests balanced approach.",
+					sentiment.sentimentScore() * 100));
 		}
 
-		recommendations.add("Monitor volatility forecasts for risk management.");
-		recommendations.add("Review confidence intervals before making investment decisions.");
+		// Confidence-based recommendations
+		double avgConfidence = forecasts.values().stream()
+				.mapToDouble(AssetTrendForecast::confidence)
+				.average()
+				.orElse(0.0);
+		
+		if (avgConfidence < 0.7) {
+			recommendations.add(String.format(
+					"Low average forecast confidence (%.1f%%). Review confidence intervals before making investment decisions.",
+					avgConfidence * 100));
+		} else {
+			recommendations.add(String.format(
+					"High forecast confidence (%.1f%%) supports data-driven decision making.",
+					avgConfidence * 100));
+		}
 
 		return recommendations;
 	}

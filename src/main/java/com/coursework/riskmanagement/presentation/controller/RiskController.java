@@ -6,12 +6,15 @@ import com.coursework.riskmanagement.application.dto.response.RiskResponse;
 import com.coursework.riskmanagement.application.usecase.risk.*;
 import com.coursework.riskmanagement.domain.model.Risk;
 import com.coursework.riskmanagement.domain.valueobject.RiskMetrics;
+import com.coursework.riskmanagement.infrastructure.report.PdfReportGenerator;
 import com.coursework.riskmanagement.presentation.mapper.RiskMapper;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
@@ -29,6 +32,7 @@ public class RiskController {
     private final CalculateRiskMetricsUseCase calculateRiskMetricsUseCase;
     private final AssessPortfolioRiskUseCase assessPortfolioRiskUseCase;
     private final GenerateRiskReportUseCase generateRiskReportUseCase;
+    private final PdfReportGenerator pdfReportGenerator;
     private final RiskMapper riskMapper;
 
     @GetMapping
@@ -85,11 +89,26 @@ public class RiskController {
 
     @PostMapping("/portfolio/{id}/report")
     @PreAuthorize("hasAnyRole('ANALYST', 'ADMIN')")
-    public ResponseEntity<GenerateRiskReportUseCase.RiskReport> generateRiskReport(
+    public ResponseEntity<byte[]> generateRiskReport(
             @PathVariable Long id,
             @RequestParam(defaultValue = "PDF") GenerateRiskReportUseCase.ReportFormat format) {
         GenerateRiskReportUseCase.RiskReport report = 
                 generateRiskReportUseCase.execute(id, format);
-        return ResponseEntity.ok(report);
+        
+        if (format == GenerateRiskReportUseCase.ReportFormat.PDF) {
+            byte[] pdfBytes = pdfReportGenerator.generateRiskReport(report);
+            
+            HttpHeaders headers = new HttpHeaders();
+            headers.setContentType(MediaType.APPLICATION_PDF);
+            headers.setContentDispositionFormData("attachment", 
+                    "risk-report-portfolio-" + id + ".pdf");
+            
+            return ResponseEntity.ok()
+                    .headers(headers)
+                    .body(pdfBytes);
+        }
+        
+        // For other formats, return JSON (future implementation)
+        return ResponseEntity.status(HttpStatus.NOT_IMPLEMENTED).build();
     }
 }

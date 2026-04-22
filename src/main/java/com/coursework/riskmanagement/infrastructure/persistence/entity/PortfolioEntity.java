@@ -30,7 +30,7 @@ public class PortfolioEntity {
     @JoinColumn(name = "owner_id")
     private UserEntity owner;
 
-    @OneToMany(mappedBy = "portfolio", cascade = CascadeType.ALL, orphanRemoval = true)
+    @OneToMany(mappedBy = "portfolio", cascade = CascadeType.ALL)
     @Builder.Default
     private List<AssetEntity> assets = new ArrayList<>();
 

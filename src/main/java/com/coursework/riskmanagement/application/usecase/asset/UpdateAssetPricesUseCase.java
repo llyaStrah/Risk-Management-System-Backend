@@ -1,13 +1,17 @@
 package com.coursework.riskmanagement.application.usecase.asset;
 
 import com.coursework.riskmanagement.application.port.ExternalMarketDataPort;
+import com.coursework.riskmanagement.application.util.OwnershipValidator;
 import com.coursework.riskmanagement.domain.exception.PortfolioValidationException;
 import com.coursework.riskmanagement.domain.model.Asset;
 import com.coursework.riskmanagement.domain.model.Portfolio;
+import com.coursework.riskmanagement.domain.model.User;
 import com.coursework.riskmanagement.domain.repository.AssetRepository;
 import com.coursework.riskmanagement.domain.repository.PortfolioRepository;
+import com.coursework.riskmanagement.domain.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -21,14 +25,27 @@ public class UpdateAssetPricesUseCase {
 	
 	private final PortfolioRepository portfolioRepository;
 	private final AssetRepository assetRepository;
+	private final UserRepository userRepository;
 	private final ExternalMarketDataPort marketDataPort;
 	
 	@Transactional
 	public List<Asset> execute(Long portfolioId) {
 		log.info("Updating asset prices for portfolio: {}", portfolioId);
 		
+		String username = SecurityContextHolder.getContext().getAuthentication().getName();
+		User user = userRepository.findByUsername(username)
+				.orElseThrow(() -> new RuntimeException("User not found"));
+		
 		Portfolio portfolio = portfolioRepository.findById(portfolioId)
 				.orElseThrow(() -> new PortfolioValidationException("Portfolio not found with id: " + portfolioId));
+		
+		// ANALYST and ADMIN can update any portfolio, USER can only update their own
+		boolean isAnalystOrAdmin = user.getRoles().stream()
+				.anyMatch(role -> role.getName().equals("ROLE_ANALYST") || role.getName().equals("ROLE_ADMIN"));
+		
+		if (!isAnalystOrAdmin) {
+			OwnershipValidator.validatePortfolioOwnership(portfolio, user);
+		}
 		
 		List<Asset> updatedAssets = new ArrayList<>();
 		List<Asset> assets = assetRepository.findByPortfolioId(portfolioId);
@@ -75,15 +92,17 @@ public class UpdateAssetPricesUseCase {
 			}
 		}
 		
-		// Update portfolio total value
-		double totalValue = updatedAssets.stream()
-				.mapToDouble(asset -> asset.getCurrentPrice() * asset.getQuantity())
+		// Update portfolio total value from ALL assets (not just updated ones)
+		List<Asset> allAssets = assetRepository.findByPortfolioId(portfolioId);
+		double totalValue = allAssets.stream()
+				.mapToDouble(asset -> (asset.getCurrentPrice() != null ? asset.getCurrentPrice() : 0.0) * 
+						(asset.getQuantity() != null ? asset.getQuantity() : 0.0))
 				.sum();
 		portfolio.setTotalValue(totalValue);
 		portfolioRepository.save(portfolio);
 		
-		log.info("Price update completed for portfolio {}: {} successful, {} failed", 
-				portfolioId, successCount, failCount);
+		log.info("Price update completed for portfolio {}: {} successful, {} failed, total value: {}", 
+				portfolioId, successCount, failCount, totalValue);
 		
 		return updatedAssets;
 	}

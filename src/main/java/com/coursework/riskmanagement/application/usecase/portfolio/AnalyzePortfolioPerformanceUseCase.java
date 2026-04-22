@@ -44,16 +44,21 @@ public class AnalyzePortfolioPerformanceUseCase {
 
 		List<Asset> assets = assetRepository.findByPortfolioId(portfolioId);
 
-		double totalValue = portfolio.getTotalValue() != null ? portfolio.getTotalValue() : 0.0;
+		// Calculate actual total value from assets
+		double totalValue = assets.stream()
+				.mapToDouble(asset -> (asset.getQuantity() != null ? asset.getQuantity() : 0.0) * 
+						(asset.getCurrentPrice() != null ? asset.getCurrentPrice() : 0.0))
+				.sum();
+
 		double absoluteReturn = calculateAbsoluteReturn(totalValue);
 		double relativeReturn = calculateRelativeReturn(absoluteReturn, totalValue);
 		double volatility = calculateVolatility(assets);
 		double sharpeRatio = calculateSharpeRatio(relativeReturn, volatility);
-		double benchmarkReturn = 0.10;
+		double benchmarkReturn = calculateBenchmarkReturn();
 		double alpha = relativeReturn - benchmarkReturn;
-		double beta = 1.0;
+		double beta = calculateBeta(assets);
 		
-		Map<Long, Double> assetContributions = calculateAssetContributions(assets, totalValue);
+		Map<String, Double> assetContributions = calculateAssetContributions(assets, totalValue);
 
 		return new PerformanceAnalysis(
 				portfolio.getId(),
@@ -86,7 +91,79 @@ public class AnalyzePortfolioPerformanceUseCase {
 		if (assets.isEmpty()) {
 			return 0.0;
 		}
-		return 0.15;
+		
+		// Calculate portfolio volatility based on asset volatilities and weights
+		double totalValue = assets.stream()
+				.mapToDouble(asset -> (asset.getQuantity() != null ? asset.getQuantity() : 0.0) * 
+						(asset.getCurrentPrice() != null ? asset.getCurrentPrice() : 0.0))
+				.sum();
+		
+		if (totalValue == 0) {
+			return 0.0;
+		}
+		
+		// Weighted average volatility (simplified model)
+		double weightedVolatility = 0.0;
+		for (Asset asset : assets) {
+			double assetValue = (asset.getQuantity() != null ? asset.getQuantity() : 0.0) * 
+					(asset.getCurrentPrice() != null ? asset.getCurrentPrice() : 0.0);
+			double weight = assetValue / totalValue;
+			
+			// Estimate volatility based on asset type
+			double assetVolatility = switch (asset.getType()) {
+				case STOCK -> 0.20;      // 20% for stocks
+				case BOND -> 0.05;       // 5% for bonds
+				case COMMODITY -> 0.25;  // 25% for commodities
+				case CRYPTO -> 0.50;     // 50% for crypto
+				default -> 0.15;         // 15% default
+			};
+			
+			weightedVolatility += weight * assetVolatility;
+		}
+		
+		return weightedVolatility;
+	}
+
+	private double calculateBenchmarkReturn() {
+		// S&P 500 average annual return (~10%)
+		// In real system, fetch from market data API
+		return 0.10;
+	}
+
+	private double calculateBeta(List<Asset> assets) {
+		if (assets.isEmpty()) {
+			return 1.0;
+		}
+		
+		double totalValue = assets.stream()
+				.mapToDouble(asset -> (asset.getQuantity() != null ? asset.getQuantity() : 0.0) * 
+						(asset.getCurrentPrice() != null ? asset.getCurrentPrice() : 0.0))
+				.sum();
+		
+		if (totalValue == 0) {
+			return 1.0;
+		}
+		
+		// Weighted average beta
+		double weightedBeta = 0.0;
+		for (Asset asset : assets) {
+			double assetValue = (asset.getQuantity() != null ? asset.getQuantity() : 0.0) * 
+					(asset.getCurrentPrice() != null ? asset.getCurrentPrice() : 0.0);
+			double weight = assetValue / totalValue;
+			
+			// Estimate beta based on asset type
+			double assetBeta = switch (asset.getType()) {
+				case STOCK -> 1.0;       // Market beta
+				case BOND -> 0.2;        // Low beta
+				case COMMODITY -> 0.8;   // Moderate beta
+				case CRYPTO -> 1.5;      // High beta
+				default -> 1.0;          // Neutral
+			};
+			
+			weightedBeta += weight * assetBeta;
+		}
+		
+		return weightedBeta;
 	}
 
 	private double calculateSharpeRatio(double returnRate, double volatility) {
@@ -94,8 +171,8 @@ public class AnalyzePortfolioPerformanceUseCase {
 		return volatility > 0 ? (returnRate - riskFreeRate) / volatility : 0.0;
 	}
 
-	private Map<Long, Double> calculateAssetContributions(List<Asset> assets, double totalValue) {
-		Map<Long, Double> contributions = new HashMap<>();
+	private Map<String, Double> calculateAssetContributions(List<Asset> assets, double totalValue) {
+		Map<String, Double> contributions = new HashMap<>();
 		if (totalValue == 0) {
 			return contributions;
 		}
@@ -103,9 +180,15 @@ public class AnalyzePortfolioPerformanceUseCase {
 		for (Asset asset : assets) {
 			double assetValue = (asset.getQuantity() != null ? asset.getQuantity() : 0.0) * 
 					(asset.getCurrentPrice() != null ? asset.getCurrentPrice() : 0.0);
-			double weight = assetValue / totalValue;
-			double assetReturn = 0.08;
-			contributions.put(asset.getId(), weight * assetReturn);
+			double weightPercentage = (assetValue / totalValue) * 100.0;
+			contributions.put(asset.getName(), weightPercentage);
+		}
+		
+		// Validate that contributions sum to ~100%
+		double totalContribution = contributions.values().stream().mapToDouble(Double::doubleValue).sum();
+		if (Math.abs(totalContribution - 100.0) > 0.1) {
+			throw new PortfolioValidationException(
+					String.format("Asset contributions sum to %.2f%%, expected 100%%", totalContribution));
 		}
 		
 		return contributions;
@@ -124,6 +207,6 @@ public class AnalyzePortfolioPerformanceUseCase {
 			double benchmarkReturn,
 			double alpha,
 			double beta,
-			Map<Long, Double> assetContributions
+			Map<String, Double> assetContributions
 	) {}
 }

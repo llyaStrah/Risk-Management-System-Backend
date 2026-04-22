@@ -27,7 +27,14 @@ public class MonteCarloSimulationService {
                 iterations, timeHorizon, confidenceLevel);
 
         // Generate random returns using normal distribution
-        NormalDistribution distribution = new NormalDistribution(0.05, 0.15); // mean=5%, std=15%
+        // Annual return: 8%, Annual volatility: 15%
+        // Convert to daily: daily_return = annual / 252, daily_vol = annual / sqrt(252)
+        double annualReturn = 0.08;
+        double annualVolatility = 0.15;
+        double dailyReturn = annualReturn / 252.0;
+        double dailyVolatility = annualVolatility / Math.sqrt(252.0);
+        
+        NormalDistribution distribution = new NormalDistribution(dailyReturn, dailyVolatility);
         
         double[] portfolioReturns = IntStream.range(0, iterations)
                 .mapToDouble(i -> generatePortfolioReturn(distribution, timeHorizon))
@@ -53,8 +60,8 @@ public class MonteCarloSimulationService {
         log.info("Sorted returns (last 5): {}", Arrays.toString(Arrays.copyOfRange(portfolioReturns, 
                 Math.max(0, portfolioReturns.length - 5), portfolioReturns.length)));
         
-        int var95Index = Math.max(0, (int) ((1 - 0.95) * iterations) - 1);
-        int var99Index = Math.max(0, (int) ((1 - 0.99) * iterations) - 1);
+        int var95Index = (int) ((1 - 0.95) * iterations);
+        int var99Index = (int) ((1 - 0.99) * iterations);
         
         log.info("VaR indices - 95%: {}, 99%: {}", var95Index, var99Index);
         log.info("Returns at VaR indices - 95%: {}, 99%: {}", portfolioReturns[var95Index], portfolioReturns[var99Index]);
@@ -64,23 +71,24 @@ public class MonteCarloSimulationService {
                 : 100000.0;
         log.info("Using portfolio value: {} (original: {})", portfolioValue, portfolio.getTotalValue());
         
-        double var95 = -portfolioReturns[var95Index] * portfolioValue;
-        double var99 = -portfolioReturns[var99Index] * portfolioValue;
+        // VaR is the loss at the confidence level (negative return * portfolio value)
+        double var95 = Math.abs(portfolioReturns[var95Index]) * portfolioValue;
+        double var99 = Math.abs(portfolioReturns[var99Index]) * portfolioValue;
         
         log.info("Calculated VaR - 95%: {}, 99%: {}", var95, var99);
         
         // CVaR (Expected Shortfall) - average of losses worse than VaR
-        double cvar95 = var95Index > 0 ? -Arrays.stream(portfolioReturns, 0, var95Index + 1).average().orElse(0) * portfolioValue : 0;
-        double cvar99 = var99Index > 0 ? -Arrays.stream(portfolioReturns, 0, var99Index + 1).average().orElse(0) * portfolioValue : 0;
+        double cvar95 = var95Index > 0 ? Math.abs(Arrays.stream(portfolioReturns, 0, var95Index + 1).average().orElse(0)) * portfolioValue : var95;
+        double cvar99 = var99Index > 0 ? Math.abs(Arrays.stream(portfolioReturns, 0, var99Index + 1).average().orElse(0)) * portfolioValue : var99;
         
         log.info("Calculated CVaR - 95%: {}, 99%: {}", cvar95, cvar99);
         
         // Sharpe Ratio (assuming risk-free rate of 2%)
-        double riskFreeRate = 0.02;
-        double sharpeRatio = (expectedReturn - riskFreeRate) / standardDeviation;
+        double riskFreeRate = 0.02 / 252.0 * timeHorizon; // Convert annual to period rate
+        double sharpeRatio = standardDeviation > 0 ? (expectedReturn - riskFreeRate) / standardDeviation : 0;
         
-        // Max Drawdown - use unsorted returns for cumulative path
-        double maxDrawdown = calculateMaxDrawdown(unsortedReturns) * portfolioValue;
+        // Max Drawdown - calculate for each simulation path and take the average
+        double maxDrawdown = calculateAverageMaxDrawdown(iterations, timeHorizon, distribution) * portfolioValue;
         
         log.info("Calculated Max Drawdown: {}", maxDrawdown);
 
@@ -109,28 +117,46 @@ public class MonteCarloSimulationService {
     }
 
     private double generatePortfolioReturn(NormalDistribution distribution, int timeHorizon) {
-        double cumulativeReturn = 0.0;
+        // Simulate daily returns and compound them
+        double cumulativeReturn = 1.0;
         for (int day = 0; day < timeHorizon; day++) {
-            cumulativeReturn += distribution.sample();
+            double dailyReturn = distribution.sample();
+            cumulativeReturn *= (1 + dailyReturn);
         }
-        return cumulativeReturn / timeHorizon;
+        // Return the total return over the period
+        return cumulativeReturn - 1.0;
+    }
+
+    private double calculateAverageMaxDrawdown(int iterations, int timeHorizon, NormalDistribution distribution) {
+        double totalMaxDrawdown = 0.0;
+        int sampleSize = Math.min(1000, iterations); // Sample 1000 paths for efficiency
+        
+        for (int i = 0; i < sampleSize; i++) {
+            double[] path = new double[timeHorizon];
+            for (int day = 0; day < timeHorizon; day++) {
+                path[day] = distribution.sample();
+            }
+            totalMaxDrawdown += calculateMaxDrawdown(path);
+        }
+        
+        return totalMaxDrawdown / sampleSize;
     }
 
     private double calculateMaxDrawdown(double[] returns) {
         double maxDrawdown = 0.0;
-        double peak = Double.NEGATIVE_INFINITY;
+        double cumulativeReturn = 0.0;
+        double peak = 0.0;
         
-        for (double value : returns) {
-            if (value > peak) {
-                peak = value;
+        for (double dailyReturn : returns) {
+            cumulativeReturn += dailyReturn;
+            if (cumulativeReturn > peak) {
+                peak = cumulativeReturn;
             }
-            double drawdown = peak - value;
+            double drawdown = peak - cumulativeReturn;
             if (drawdown > maxDrawdown) {
                 maxDrawdown = drawdown;
             }
         }
-        
-        log.debug("Max drawdown calculation - peak: {}, maxDrawdown: {}", peak, maxDrawdown);
         
         return maxDrawdown;
     }
