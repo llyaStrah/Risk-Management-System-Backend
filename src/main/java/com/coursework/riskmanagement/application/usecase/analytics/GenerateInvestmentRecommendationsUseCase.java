@@ -53,15 +53,15 @@ public class GenerateInvestmentRecommendationsUseCase {
 	private PortfolioAssessment assessCurrentPortfolio(List<Asset> assets, Double totalValue) {
 		double value = totalValue != null ? totalValue : 0.0;
 		
-		Map<Asset.AssetType, Double> typeDistribution = assets.stream()
-				.collect(Collectors.groupingBy(
-						Asset::getType,
-						Collectors.summingDouble(a -> {
-							double assetValue = (a.getQuantity() != null ? a.getQuantity() : 0.0) * 
-									(a.getCurrentPrice() != null ? a.getCurrentPrice() : 0.0);
-							return value > 0 ? assetValue / value : 0.0;
-						})
-				));
+		Map<Asset.AssetType, Double> typeDistribution = new HashMap<>();
+		if (value > 0) {
+			for (Asset asset : assets) {
+				double assetValue = (asset.getQuantity() != null ? asset.getQuantity() : 0.0) * 
+						(asset.getCurrentPrice() != null ? asset.getCurrentPrice() : 0.0);
+				double weight = assetValue / value;
+				typeDistribution.merge(asset.getType(), weight, Double::sum);
+			}
+		}
 
 		double diversificationScore = calculateDiversificationScore(assets, value);
 		double riskScore = calculateRiskScore(assets);

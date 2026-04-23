@@ -17,7 +17,7 @@ class MonteCarloSimulationServiceTest {
     private MonteCarloSimulationService simulationService;
 
     @Test
-    void testRunSimulation() {
+    void testRunSimulation_ShouldReturnValidResult() {
         Portfolio portfolio = Portfolio.builder()
                 .id(1L)
                 .name("Test Portfolio")
@@ -43,5 +43,89 @@ class MonteCarloSimulationServiceTest {
         assertNotNull(result.getSharpeRatio());
         assertTrue(result.getStandardDeviation() >= 0);
         assertNotNull(result.getResultData());
+    }
+
+    @Test
+    void testRunSimulation_VaRShouldBePositive() {
+        Portfolio portfolio = Portfolio.builder()
+                .id(1L)
+                .name("Test Portfolio")
+                .totalValue(10000.0)
+                .build();
+
+        MonteCarloParameters parameters = new MonteCarloParameters(
+                1000,
+                30,
+                0.95,
+                "NORMAL"
+        );
+
+        SimulationResult result = simulationService.runSimulation(portfolio, parameters);
+
+        assertTrue(result.getVar95() > 0, "VaR 95% should be positive");
+        assertTrue(result.getVar99() > 0, "VaR 99% should be positive");
+    }
+
+    @Test
+    void testRunSimulation_CVaRShouldBeGreaterThanVaR() {
+        Portfolio portfolio = Portfolio.builder()
+                .id(1L)
+                .name("Test Portfolio")
+                .totalValue(10000.0)
+                .build();
+
+        MonteCarloParameters parameters = new MonteCarloParameters(
+                1000,
+                30,
+                0.95,
+                "NORMAL"
+        );
+
+        SimulationResult result = simulationService.runSimulation(portfolio, parameters);
+
+        assertTrue(result.getCvar95() >= result.getVar95(), "CVaR 95% should be >= VaR 95%");
+        assertTrue(result.getCvar99() >= result.getVar99(), "CVaR 99% should be >= VaR 99%");
+    }
+
+    @Test
+    void testRunSimulation_VaR99ShouldBeGreaterThanVaR95() {
+        Portfolio portfolio = Portfolio.builder()
+                .id(1L)
+                .name("Test Portfolio")
+                .totalValue(10000.0)
+                .build();
+
+        MonteCarloParameters parameters = new MonteCarloParameters(
+                1000,
+                30,
+                0.95,
+                "NORMAL"
+        );
+
+        SimulationResult result = simulationService.runSimulation(portfolio, parameters);
+
+        assertTrue(result.getVar99() > result.getVar95(), "VaR 99% should be > VaR 95%");
+    }
+
+    @Test
+    void testRunSimulation_MaxDrawdownShouldBeReasonable() {
+        Portfolio portfolio = Portfolio.builder()
+                .id(1L)
+                .name("Test Portfolio")
+                .totalValue(10000.0)
+                .build();
+
+        MonteCarloParameters parameters = new MonteCarloParameters(
+                1000,
+                30,
+                0.95,
+                "NORMAL"
+        );
+
+        SimulationResult result = simulationService.runSimulation(portfolio, parameters);
+
+        assertTrue(result.getMaxDrawdown() > 0, "Max drawdown should be positive");
+        assertTrue(result.getMaxDrawdown() < portfolio.getTotalValue(), 
+                "Max drawdown should be less than portfolio value");
     }
 }

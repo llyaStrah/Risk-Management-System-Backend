@@ -63,8 +63,14 @@ public class UpdateAssetPricesUseCase {
 		
 		int successCount = 0;
 		int failCount = 0;
+		boolean rateLimitReached = false;
 		
 		for (Asset asset : assets) {
+			if (rateLimitReached) {
+				log.warn("Rate limit reached, using mock prices for remaining assets");
+				break;
+			}
+			
 			try {
 				Double newPrice = marketDataPort.getCurrentPrice(asset.getTicker());
 				
@@ -79,8 +85,9 @@ public class UpdateAssetPricesUseCase {
 					failCount++;
 				}
 				
-				// Add delay to avoid rate limiting (Alpha Vantage free tier: 5 calls/min)
-				Thread.sleep(12000); // 12 seconds between calls
+				if (successCount + failCount < assets.size()) {
+					Thread.sleep(12000);
+				}
 				
 			} catch (InterruptedException e) {
 				Thread.currentThread().interrupt();
@@ -88,6 +95,9 @@ public class UpdateAssetPricesUseCase {
 				break;
 			} catch (Exception e) {
 				log.error("Error updating price for asset {}: {}", asset.getTicker(), e.getMessage());
+				if (e.getMessage() != null && e.getMessage().contains("rate limit")) {
+					rateLimitReached = true;
+				}
 				failCount++;
 			}
 		}
